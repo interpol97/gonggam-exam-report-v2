@@ -140,7 +140,11 @@ python scripts/pick_sheet.py <작업>/report.json <작업>/pick      # → 견�
 
 ```bash
 python scripts/pick_apply.py <작업>/exam.json design.json        # → "pick apply ok"
+python scripts/pick_apply.py <작업>/exam.json --downloads=<작업>/pick/견본판.html   # 내려받기 폴더에서 스스로 찾는다
 ```
+
+원장님이 「저장했다」고 하면 **파일을 달라고 하지 않는다.** `--downloads` 로 내려받기 폴더의 가장 새
+`design*.json` 을 찾아 적는다. 견본판.html 을 붙여 그 화면을 지은 뒤의 것만 집는다. 없으면 멈추고 저장을 부탁한다.
 
 4. `report_build.py` 부터 다시 짓는다
 
