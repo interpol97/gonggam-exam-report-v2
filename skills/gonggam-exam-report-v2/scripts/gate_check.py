@@ -118,6 +118,26 @@ class Gate(object):
         return 0
 
 
+def check_scope(g, d, items):
+    """시험 범위 자료를 물었는가, 받지 않은 자료와 「대조」했다고 적지 않았는가 (asking.md § Q0)."""
+    sc = d.get("scope_check")
+    asked = isinstance(sc, dict) and bool(sc.get("asked"))
+    mats = [m for m in (sc.get("materials") or []) if str(m).strip()] if asked and isinstance(sc.get("materials"), list) else []
+    g.check(asked, "데이터 · 시험 범위 자료를 물었다",
+            "scope_check 기록이 없습니다 — 시험 범위 자료(교과서 본문 · 부교재 · 범위 안내문)가 있는지 "
+            "원장님께 묻고 exam.json 에 적습니다 (asking.md § Q0)")
+    claimed = [i.get("no") for i in items if i.get("source_basis") == "대조"]
+    g.check(not claimed or bool(mats), "데이터 · 대조했다면 자료가 있다",
+            "문항 %s 의 출처를 «대조» 라 적었는데 받은 자료(scope_check.materials)가 없습니다" % claimed)
+    if asked and not mats:
+        g.check("시험지만 보고 추정" in str(d.get("disclaimer") or ""), "데이터 · 자료 없이 냈으면 종이에 적는다",
+                "시험 범위 자료 없이 진행했는데 고지 줄에 «시험지만 보고 추정» 이 없습니다 — report_build.py 부터 다시 짓습니다")
+        g.warn(True, "출처는 추정입니다", "시험 범위 자료를 받지 않았습니다 — 「본문에서 몇 점」 같은 말은 추정입니다")
+    elif mats:
+        loose = [i.get("no") for i in items if i.get("source_basis") != "대조"]
+        g.warn(bool(loose), "자료에서 못 찾은 문항이 있습니다", "문항 %s — 출처가 추정입니다" % loose)
+
+
 def strip_comments(s):
     """«<!-- ... -->» 를 걷어낸다.
 
@@ -1821,6 +1841,8 @@ def check_data(g, path):
         g.check(bool(d.get("low_confidence_reviewed")),
                 "데이터 · 저신뢰 판독 확인됨",
                 "원장님 확인 기록(low_confidence_reviewed)이 없습니다. 문항 %s" % low)
+
+    check_scope(g, d, items)
 
     guessed = [i.get("no") for i in items if i.get("answer_source") == "추론"]
     g.warn(bool(guessed), "추론으로 낸 정답이 있습니다", "문항 %s — 학교 정답표로 덮어쓰기를 권합니다" % guessed)

@@ -459,7 +459,7 @@ def names():
         seen.append(name)
     if len(seen) < 2:
         return fail("스킬을 하나도 못 읽었다")
-    old = [n for n in seen if not str(n).endswith("-v2")]
+    old = [n for n in seen if not re.search(r"-v\d+$", str(n))]      # -v2 · -v15 처럼 판 꼬리가 붙어야 ver1 과 안 겹친다
     if old:
         return fail("ver1 과 겹치는 이름이 남았다 — %s" % old)
     print("names ok (%s)" % " · ".join(seen))

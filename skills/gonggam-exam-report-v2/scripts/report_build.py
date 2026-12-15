@@ -35,6 +35,11 @@ import os
 import re
 import sys
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)      # 어디서 부르든 charts 를 찾는다
+import charts                      # noqa: E402 — 레이다 이름 줄임(short)
+
 DIFFICULTIES = ("상", "중상", "중", "중하", "하")
 
 # 이슈 갈래는 닫힌 목록이다. 새 갈래가 필요하면 md-contract.md 를 먼저 고친다.
@@ -155,10 +160,14 @@ PASSTHROUGH = ["brand", "cover", "overview", "chapter_desc", "study_plan_desc",
                # v2 — 그림 고르기. 렌더러(charts.choices)가 report.json 에서 읽는다.
                "design",
                # 누적 데이터 — 회차별 추이(스파크라인·선)가 읽는다. history_add.py 가 채운다.
-               "history"]
+               "history",
+               # 시험 범위 자료를 물었는지와 받은 자료. 게이트가 report.json 에서 읽는다 (asking.md § Q0).
+               "scope_check"]
 
 ITEM_FIELDS = ("no", "type", "points", "difficulty", "source", "answer", "basis", "confidence")
-ITEM_OPTIONAL = ("answer_source", "note")
+ITEM_OPTIONAL = ("answer_source", "note", "source_basis")
+SOURCE_BASIS = ("대조", "추정")          # 출처를 시험 범위 자료와 맞춰 봤는가, 시험지만 보고 짐작했는가
+SCOPE_TRACE = "문항의 출처 구분은 시험 범위 자료와 대조하지 않고 시험지만 보고 추정한 것입니다."
 
 
 class BuildError(Exception):
@@ -606,7 +615,12 @@ def split_givens(lines):
             picked.append(s)
     if not picked:
         return []
-    parts = re.split(r"(?=[%s])" % CIRCLED_LETTERS, " ".join(picked))
+    # 줄머리 기호와 같은 벌에서만 가른다 — 「ㄱ. ⓐ에서 it은 …」 처럼 보기가 다른 벌의 기호를
+    # 가리키는 줄을 ⓐ 자리에서 토막 내지 않는다 (명지중2 2026-2학기 기말 15번).
+    parts = []
+    for s in picked:
+        own = HANGUL_MARKS if s[0] in HANGUL_MARKS else CIRCLED_LETTERS[:26]
+        parts += re.split(r"(?=[%s])" % own, s) if s[0] in CIRCLED_LETTERS else re.split(r"(?=[%s])" % CIRCLED_LETTERS, s)
     out = [plain(p) for p in parts if p.strip()]
     return [g for g in out if g]
 
@@ -718,7 +732,27 @@ def check_item_fields(items):
         if it.get("confidence") not in (None, "", "high", "low"):
             errors.append("exam.json %s: confidence «%s» — high · low 둘 중 하나입니다."
                           % (where, it["confidence"]))
+        if it.get("source_basis") not in (None, "") and it["source_basis"] not in SOURCE_BASIS:
+            errors.append("exam.json %s: source_basis «%s» — %s 둘 중 하나입니다."
+                          % (where, it["source_basis"], " · ".join(SOURCE_BASIS)))
     return errors
+
+
+def scope_materials(exam):
+    """scope_check.materials 에서 이름만 추린다. 꼴이 다르면 빈 목록."""
+    sc = exam.get("scope_check")
+    mats = sc.get("materials") if isinstance(sc, dict) else None
+    return [str(m).strip() for m in mats if str(m).strip()] if isinstance(mats, list) else []
+
+
+def check_scope(exam, items):
+    """자료를 받지 않았는데 「대조」라고 적을 수는 없다 — 본 적 없는 교재와 맞춰 봤다는 말이 된다."""
+    claimed = [it.get("no") for it in items if it.get("source_basis") == "대조"]
+    if claimed and not scope_materials(exam):
+        return ["exam.json: %s번의 source_basis 가 «대조» 인데 scope_check.materials 가 비었습니다 — "
+                "대조한 자료 이름을 적거나 «추정» 으로 고칩니다. (asking.md § Q0)"
+                % "·".join(str(n) for n in claimed)]
+    return []
 
 
 def check_numbers(exam_nos, q_nos, a_nos):
@@ -980,7 +1014,9 @@ def build_radar(rows):
         # 이름은 고리 **밖**에 둔다. 왼쪽 반원이면 오른쪽 맞춤 — 글자가 그림을 안 먹는다.
         lx, ly = at(i, 1.17)
         anchor = "middle" if abs(lx - RADAR_C) < 8 else ("start" if lx > RADAR_C else "end")
-        axes.append({"name": r.get("name"), "value": fmt_num(r.get("points")),
+        # 이름이 창(viewBox x -46~246) 밖으로 나가면 잘려 보인다. 들어갈 만큼만 적고 말줄임표를 단다.
+        room = 2 * min(lx + 46, 246 - lx) if anchor == "middle" else (246 - lx if anchor == "start" else lx + 46)
+        axes.append({"name": charts.short(r.get("name"), room - 2, 14), "value": fmt_num(r.get("points")),
                      "count": r.get("count"),
                      "lx": "%.1f" % lx, "ly": "%.1f" % (ly + 3), "anchor": anchor,
                      "em": r.get("em") or ""})
@@ -1006,7 +1042,7 @@ def build(exam_path, md_dir, out_path, summary=False, excerpt_lines=None):
         fail("exam.json 에 items 가 없습니다: %s" % exam_path)
 
     notes = []                      # 막지는 않지만 사람이 봐야 하는 것
-    errors = check_item_fields(items)
+    errors = check_item_fields(items) + check_scope(exam, items)
     if errors:
         fail(errors)
 
@@ -1310,6 +1346,12 @@ def build(exam_path, md_dir, out_path, summary=False, excerpt_lines=None):
         base = str(report.get("disclaimer") or "").strip()
         if base and trace not in base:
             report["disclaimer"] = base + " " + trace
+
+    # 자료 없이 진행했으면 종이에도 그 사실이 남는다 — 「본문에서 몇 점」이 추정임을 학부모도 안다.
+    if isinstance(exam.get("scope_check"), dict) and not scope_materials(exam):
+        base = str(report.get("disclaimer") or "").strip()
+        if base and SCOPE_TRACE not in base:
+            report["disclaimer"] = base + " " + SCOPE_TRACE
 
     issue_rows = []
     for no in sorted(by_no):

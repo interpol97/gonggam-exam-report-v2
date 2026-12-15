@@ -9,6 +9,7 @@
     python gates/negative.py stress    긴 내용에서 쪽수가 어긋나면 막는가
     python gates/negative.py fields    빌더가 채우는 칸이 어긋나면 막는가 (열아홉 갈래)
     python gates/negative.py charts    고른 그림이 어긋나면 막는가 (열 갈래 + 성한 것 통과)
+    python gates/negative.py scope     시험 범위 자료를 안 물었거나, 없는 자료와 대조했다고 적으면 막는가 (다섯 갈래 + 성한 것 둘 통과)
 
 전부 「막혀야 하는데 막혔다」면 exit 0 과 `negative control ok` 를 찍는다.
 하나라도 **통과해 버리면** exit 1 — 검사기가 죽어 있다는 뜻이다.
@@ -406,8 +407,47 @@ def case_charts():
     return 0 if ok else 1
 
 
+# ──────────────────────────────────────────────────────────── 시험 범위 자료
+def case_scope():
+    """자료를 안 물었거나, 받지 않은 자료와 «대조» 했다고 적으면 빌더와 게이트가 막는지 본다."""
+    sys.path.insert(0, os.path.join(SKILL, "scripts"))
+    import gate_check
+    import report_build
+    trace = report_build.SCOPE_TRACE
+    A, B = {"no": 1, "source_basis": "대조"}, {"no": 2, "source_basis": "추정"}
+
+    def gate(d, items):
+        g = gate_check.Gate()
+        gate_check.check_scope(g, d, items)
+        return [n for n, _ in g.fails]
+
+    ok = True
+    bad = [("물은 기록이 없다", {}, [B]),
+           ("asked 가 false 다", {"scope_check": {"asked": False, "materials": []}, "disclaimer": trace}, [B]),
+           ("자료 없이 대조라고 적었다", {"scope_check": {"asked": True, "materials": []}, "disclaimer": trace}, [A]),
+           ("자료 없이 냈는데 고지 줄에 없다", {"scope_check": {"asked": True, "materials": []}, "disclaimer": "이 분석은 시험지 원본을 바탕으로 했습니다."}, [B])]
+    for name, d, items in bad:
+        ok = report(name, bool(gate(d, items))) and ok
+    try:                                          # 빌더도 같은 자리를 막는다
+        errs = report_build.check_scope({"scope_check": {"asked": True, "materials": []}}, [A])
+        errs += report_build.check_item_fields([dict(no=1, type="어법", points=3, difficulty="중", source="교과서 1과",
+                                                     answer="1", basis="x", confidence="high", source_basis="확인함")])
+    except Exception as e:
+        errs = []
+        print("       %s" % e)
+    ok = report("빌더: 자료 없는 대조 · 모르는 source_basis", len(errs) == 2, "막은 것 %d건 (2건이어야 한다)" % len(errs)) and ok
+    good = [("성한 것: 자료 없이 추정으로 내고 고지함", {"scope_check": {"asked": True, "materials": []}, "disclaimer": "… " + trace}, [B]),
+            ("성한 것: 자료를 받아 대조함", {"scope_check": {"asked": True, "materials": ["교과서 3과 본문.pdf"]}, "disclaimer": "…"}, [A, B])]
+    for name, d, items in good:
+        fails = gate(d, items)
+        mark = "OK  " if not fails else "★실패"
+        print("  %s %-34s %s" % (mark, name, "통과" if not fails else "막아 버렸다 — %s" % fails))
+        ok = (not fails) and ok
+    return 0 if ok else 1
+
+
 CASES = {"md": case_md, "summary": case_summary, "stress": case_stress,
-         "fields": case_fields, "charts": case_charts}
+         "fields": case_fields, "charts": case_charts, "scope": case_scope}
 
 if __name__ == "__main__":
     try:

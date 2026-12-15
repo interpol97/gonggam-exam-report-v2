@@ -153,7 +153,11 @@ issues · grade-cut · study-plan · parent-note · summary
 | `basis` | ✔ | 유형 판정 근거 한 줄. **없으면 차단** (§ SKILL.md 4-1) |
 | `confidence` | ✔ | `high` · `low`. `low` 가 있으면 확인 기록이 있어야 통과 |
 | `answer_source` | | `추론` 이면 주의로 잡힌다 |
+| `source_basis` | | `대조`(시험 범위 자료에서 같은 지문을 찾았다) · `추정`(시험지만 보고 짐작). `대조` 가 하나라도 있으면 `scope_check.materials` 가 비면 안 된다 |
 | `note` | | 내부 메모 |
+
+최상위 `scope_check` — `{"asked": true, "materials": ["자료 이름", …]}`. 시험 범위 자료를 물었다는 기록이다.
+**없으면 게이트가 막는다.** `materials` 가 비면 고지 줄에 「시험지만 보고 추정」이 붙는다 (`asking.md` § Q0).
 
 `basis` · `confidence` · `answer_source` · `note` 는 **배포본에서 자동으로 빠진다.**
 `--internal` 로 렌더하면 남는다.
